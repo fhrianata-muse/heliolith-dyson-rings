@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HELIOLITH — Dyson Rings</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #06080D;
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #EFE8D8; }
+  #scene-canvas { position: fixed; inset: 0; display: block; }
+  .hud-panel { position: fixed; z-index: 5; background: rgba(11,14,20,.78);
+    border: 1px solid rgba(84,77,64,.55); border-radius: 2px;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    padding: 8px 12px; }
+  .hud-label { font-size: 11px; letter-spacing: .12em; color: #9E9789; text-transform: uppercase; }
+  .hud-big { font-size: 38px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: #EFE8D8; }
+  .hud-big.alert { color: #F2B441; animation: pulse 0.8s infinite alternate; }
+  @keyframes pulse { from { opacity: 1; } to { opacity: 0.45; } }
+  /* 1. top-left resources (264x92) */
+  #hud-resources { top: 20px; left: 24px; width: 264px; display: flex; gap: 18px; }
+  #hud-resources .res { flex: 1; }
+  .hud-bar { width: 106px; height: 6px; background: rgba(255,255,255,.14); margin-top: 6px; }
+  #fuel-fill { height: 100%; background: #F2B441; width: 100%; }
+  /* 2. top-centre astrolabe (300x52) */
+  #hud-astro { top: 20px; left: 50%; transform: translateX(-50%); width: 300px; text-align: center; }
+  .astro-nodes { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; letter-spacing: .08em; }
+  .node { width: 22px; height: 22px; border: 1px solid #9E9789; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: #EFE8D8; }
+  .node.done { background: #F2B441; border-color: #F2B441; color: #141820; }
+  .node.current { border-color: #F2B441; color: #F2B441; box-shadow: 0 0 8px rgba(242,180,65,.6); }
+  .astro-dash { color: #9E9789; }
+  #hud-sector-title { font-size: 12px; color: #EFE8D8; margin-top: 4px; letter-spacing: .06em; }
+  #hud-pips { font-size: 12px; color: #F2B441; letter-spacing: 4px; margin-top: 2px; }
+  /* 3. top-right discovery log (312px) */
+  #hud-log { top: 20px; right: 24px; width: 312px; }
+  #hud-log .log-head-row { display: flex; justify-content: space-between; align-items: baseline; }
+  #log-count { color: #F2B441; font-weight: 700; font-size: 13px; letter-spacing: .08em; }
+  .tab-pill { font-size: 10px; color: #9E9789; border: 1px solid #544D40; padding: 1px 6px; }
+  .log-head { font-size: 10px; color: #9E9789; letter-spacing: .1em; margin-top: 6px; }
+  .log-title { font-size: 14px; font-weight: 700; color: #EFE8D8; margin-top: 2px; }
+  /* FIX-R2: compact log (default, Tab closed) shows TITLE + EFFECT only,
+     enlarged so both stay legible at 320px thumbnail width. The 2-sentence
+     prose body lives only in the expanded ledger (Tab). */
+  #hud-log.compact .log-title { font-size: 17px; line-height: 1.25; }
+  #hud-log.compact .log-effect { font-size: 13px; }
+  .log-body { font-family: "Consolas", "SF Mono", monospace; font-size: 12px; line-height: 1.35; color: #EFE8D8; margin-top: 4px; }
+  .log-effect { font-size: 11px; font-weight: 700; color: #F2B441; margin-top: 6px; line-height: 1.35; }
+  #log-expanded { margin-top: 8px; border-top: 1px solid rgba(84,77,64,.55); padding-top: 6px; max-height: 260px; overflow-y: auto; }
+  .log-slot { font-size: 11px; line-height: 1.4; padding: 4px 0; border-bottom: 1px solid rgba(84,77,64,.3); }
+  .log-slot.dim { color: #9E9789; }
+  /* 4. bottom-left minimap (136x136) */
+  #hud-minimap { left: 24px; bottom: 20px; width: 136px; height: 136px; padding: 0; border-radius: 50%; overflow: hidden; }
+  #minimap { display: block; width: 136px; height: 136px; }
+  /* 5. bottom-right speed & actions (220x58) */
+  #hud-actions { right: 24px; bottom: 24px; width: 220px; display: flex; gap: 12px; align-items: center; }
+  #hud-speed { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #hud-status { font-size: 11px; letter-spacing: .1em; color: #9E9789; }
+  #hud-status.gold { color: #F2B441; }
+  .action-btn { width: 44px; height: 44px; border: 1px solid #544D40; border-radius: 4px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 10px; color: #9E9789; position: relative; }
+  .action-btn.ready { color: #F2B441; border-color: #F2B441; }
+  .action-btn .key { font-size: 13px; font-weight: 700; }
+  #scan-cd { position: absolute; inset: -1px; border-radius: 4px; pointer-events: none;
+    background: conic-gradient(rgba(242,180,65,.35) var(--cd, 360deg), transparent 0deg); }
+  /* centre message + discovery toast */
+  #hud-message { left: 50%; bottom: 108px; transform: translateX(-50%); text-align: center;
+    font-size: 16px; font-weight: 600; letter-spacing: .05em; white-space: nowrap; }
+  #hud-toast { left: 50%; top: 96px; transform: translateX(-50%); width: 420px; text-align: left; }
+  .toast-stamp { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .2em;
+    color: #141820; background: #F2B441; padding: 2px 8px; }
+  .toast-title { font-size: 16px; font-weight: 700; margin-top: 6px; }
+  .toast-effect { font-size: 12px; color: #F2B441; margin-top: 4px; line-height: 1.4; }
+  /* in-world markers */
+  #markers { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+  .marker { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 5px; }
+  .marker .diamond { width: 9px; height: 9px; border: 1.5px solid #EFE8D8; transform: rotate(45deg); display: inline-block; }
+  .marker .diamond.gold { border-color: #F2B441; box-shadow: 0 0 6px rgba(242,180,65,.8); }
+  .marker-label { font-size: 11px; letter-spacing: .08em; color: #EFE8D8; text-shadow: 0 1px 4px #000; white-space: nowrap; }
+  .marker-label.gold { color: #F2B441; font-weight: 700; }
+  /* diagnostics */
+  #diag { position: fixed; left: 24px; bottom: 170px; z-index: 6; font-family: monospace;
+    font-size: 12px; color: #38E5D8; background: rgba(11,14,20,.7); padding: 4px 8px; }
+  /* touch controls */
+  #touch-controls { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
+  #touch-stick { position: absolute; left: 30px; bottom: 180px; width: 150px; height: 150px;
+    border: 1px solid rgba(239,232,216,.35); border-radius: 50%; pointer-events: auto;
+    background: rgba(239,232,216,.06); }
+  #touch-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+    border-radius: 50%; background: rgba(239,232,216,.22); }
+  .touch-btn { position: absolute; right: 30px; width: 64px; height: 64px; border-radius: 50%;
+    border: 1px solid rgba(239,232,216,.4); background: rgba(239,232,216,.1); color: #EFE8D8;
+    font-size: 11px; font-weight: 700; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
+  #touch-scan { bottom: 200px; }
+  #touch-boost { bottom: 120px; right: 110px; }
+  #touch-up { bottom: 280px; right: 40px; width: 48px; height: 48px; }
+  #touch-down { bottom: 230px; right: 40px; width: 48px; height: 48px; }
+  /* overlay (title / pause / end) */
+  #overlay { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: radial-gradient(ellipse at center, rgba(6,8,13,.25) 0%, rgba(6,8,13,.72) 78%); }
+  #overlay h1 { font-size: 54px; margin: 0 0 6px; letter-spacing: 6px; color: #F2B441;
+    text-shadow: 0 3px 24px rgba(0,0,0,.6); }
+  #overlay h2 { font-size: 18px; font-weight: 400; margin: 0 0 22px; color: #EFE8D8; letter-spacing: 1px; }
+  #overlay .overlay-body { font-size: 15px; line-height: 1.75; color: #EFE8D8;
+    background: rgba(11,14,20,.6); border-radius: 4px; padding: 14px 28px; max-width: 640px; }
+  #overlay .overlay-key { color: #F2B441; font-weight: 700; }
+  .hidden { display: none !important; }
+  @media (max-width: 900px) {
+    .hud-big { font-size: 28px; }
+    #hud-resources { width: 200px; }
+    #hud-log { width: 240px; }
+    #hud-astro { width: 240px; }
+    #hud-toast { width: 320px; }
+    #overlay h1 { font-size: 36px; }
+  }
+  /* Phone (390px): the 1280px HUD is 680px of panels across — stack the top
+     row vertically, shrink the minimap, and lift the touch controls clear. */
+  @media (max-width: 600px) {
+    .hud-big { font-size: 24px; }
+    #hud-resources { top: 10px; left: 10px; right: 10px; width: auto; gap: 12px; padding: 6px 10px; }
+    #hud-resources .hud-bar { width: 80px; }
+    #hud-astro { top: 72px; left: 10px; right: 10px; width: auto; transform: none; padding: 6px 10px; }
+    #hud-log { top: 132px; left: 10px; right: 10px; width: auto; padding: 6px 10px; }
+    #hud-log .log-body { font-size: 11px; }
+    #hud-log .log-title { font-size: 12px; }
+    #log-expanded { max-height: 120px; }
+    #hud-minimap { left: 10px; bottom: 170px; width: 96px; height: 96px; }
+    #minimap { width: 96px; height: 96px; }
+    #hud-actions { right: 10px; bottom: 10px; width: auto; gap: 8px; padding: 6px 10px; }
+    #hud-speed { font-size: 20px; }
+    #hud-message { bottom: 270px; font-size: 13px; max-width: 92vw; white-space: normal; }
+    #hud-toast { top: 300px; width: calc(100vw - 20px); }
+    #touch-stick { left: 16px; bottom: 290px; width: 120px; height: 120px; }
+    #touch-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+    #touch-scan { bottom: 170px; right: 16px; }
+    #touch-boost { bottom: 100px; right: 96px; }
+    #touch-up { bottom: 240px; right: 20px; }
+    #touch-down { bottom: 190px; right: 20px; }
+    #diag { bottom: 280px; left: 10px; }
+    #overlay h1 { font-size: 32px; letter-spacing: 3px; }
+    #overlay h2 { font-size: 15px; }
+    #overlay .overlay-body { font-size: 13px; padding: 10px 14px; max-width: calc(100vw - 32px); }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene-canvas"></canvas>
+
+<div id="markers"></div>
+
+<div id="hud-resources" class="hud-panel">
+  <div class="res"><div class="hud-label">Fuel</div><div class="hud-big" id="hud-fuel">100</div><div class="hud-bar"><div id="fuel-fill"></div></div></div>
+  <div class="res"><div class="hud-label">Flare</div><div class="hud-big" id="hud-flare">03:30</div><div class="hud-label" style="margin-top:6px">Coronal countdown</div></div>
+</div>
+
+<div id="hud-astro" class="hud-panel">
+  <div class="astro-nodes">
+    <span class="node" id="node-0">I</span><span class="astro-dash">—</span>
+    <span class="node" id="node-1">II</span><span class="astro-dash">—</span>
+    <span class="node" id="node-2">III</span><span class="astro-dash">—</span>
+    <span class="node" id="node-core">◎</span>
+  </div>
+  <div id="hud-sector-title">I · PENUMBRA — PENUMBRA COLONNADE</div>
+  <div id="hud-pips">○○○</div>
+</div>
+
+<div id="hud-log" class="hud-panel">
+  <div class="log-head-row"><span class="hud-label" style="color:#F2B441;font-weight:700">Discovery Log · <span id="log-count">0 / 9</span></span><span class="tab-pill">[TAB]</span></div>
+  <div id="log-body"></div>
+  <div id="log-expanded" class="hidden"></div>
+</div>
+
+<div id="hud-minimap" class="hud-panel"><canvas id="minimap" width="136" height="136"></canvas></div>
+
+<div id="hud-actions" class="hud-panel">
+  <div><div id="hud-speed">0 u/s</div><div id="hud-status">DRIFT</div></div>
+  <div class="action-btn ready" id="btn-scan"><span id="scan-cd"></span><span class="key">F</span>SCAN</div>
+  <div class="action-btn ready" id="btn-boost"><span class="key">⇧</span>BOOST <span id="boost-pip">●</span></div>
+</div>
+
+<div id="hud-message" class="hud-panel hidden"></div>
+<div id="hud-toast" class="hud-panel hidden"></div>
+<div id="diag" class="hidden"></div>
+
+<div id="touch-controls" class="hidden">
+  <div id="touch-stick"><div id="touch-knob"></div></div>
+  <div class="touch-btn" id="touch-scan">SCAN</div>
+  <div class="touch-btn" id="touch-boost">BOOST</div>
+  <div class="touch-btn" id="touch-up">▲</div>
+  <div class="touch-btn" id="touch-down">▼</div>
+</div>
+
+<div id="overlay">
+  <h1>HELIOLITH</h1>
+  <h2>Three rings. One star. Align the light.</h2>
+  <div class="overlay-body" id="overlay-body"></div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/prng.js"></script>
+<script src="js/textures.js"></script>
+<script src="js/world.js"></script>
+<script src="js/probe.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/puzzle.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/input.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/shots.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
